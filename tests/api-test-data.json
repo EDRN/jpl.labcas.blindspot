@@ -1,0 +1,62 @@
+{
+   "imagingEventRecords" : [
+      {
+         "blindedId" : "3541234567",
+         "dateOffsetDays" : "-48",
+         "imageEventExternalID" : "455055",
+         "imageEventIdentifier" : "2345678",
+         "imageTypeText" : "CT scan",
+         "participantExternalID" : "3549981234",
+         "participantId" : "18435400440",
+         "protocolId" : "354",
+         "sharedBlindedEventId" : "",
+         "sharedBlindedId" : "",
+         "siteId" : "84",
+         "visitTypeText" : "1 - Baseline"
+      },
+      {
+         "blindedId" : "3540123456",
+         "dateOffsetDays" : "-30",
+         "imageEventExternalID" : "7654321",
+         "imageEventIdentifier" : "9876543",
+         "imageTypeText" : "CT scan",
+         "participantExternalID" : "3542222222",
+         "participantId" : "28435400222",
+         "protocolId" : "354",
+         "sharedBlindedEventId" : "",
+         "sharedBlindedId" : "",
+         "siteId" : "84",
+         "visitTypeText" : "12 - 12 months"
+      },
+      {
+         "blindedId" : "3549876543",
+         "dateOffsetDays" : "-28",
+         "imageEventExternalID" : "3210987",
+         "imageEventIdentifier" : "6543210",
+         "imageTypeText" : "CT scan",
+         "participantExternalID" : "3544444444",
+         "participantId" : "38435400444",
+         "protocolId" : "354",
+         "sharedBlindedEventId" : "",
+         "sharedBlindedId" : "",
+         "siteId" : "84",
+         "visitTypeText" : "6 - 6 months"
+      },
+      {
+         "blindedId" : "3545678901",
+         "dateOffsetDays" : "-13",
+         "imageEventExternalID" : "5810161",
+         "imageEventIdentifier" : "4567890",
+         "imageTypeText" : "PET scan",
+         "participantExternalID" : "3545555555",
+         "participantId" : "48435400555",
+         "protocolId" : "354",
+         "sharedBlindedEventId" : "",
+         "sharedBlindedId" : "",
+         "siteId" : "84",
+         "visitTypeText" : "1 - Baseline"
+      }
+   ],
+   "message" : "List of all Imaging Events",
+   "response" : "true"
+}

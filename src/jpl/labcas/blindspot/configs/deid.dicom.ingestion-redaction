@@ -1,0 +1,58 @@
+FORMAT dicom
+
+# EDRN Imaging Collection Workflow — Section 1.1 (Original / Ingestion and QC).
+# Bundled recipe for https://github.com/pydicom/deid, used by the `redact` console script.
+#
+# This recipe does NOT use REMOVE ALL / KEEP ALL, so unspecified tags are left intact.
+# Supply patient_id via the deid ids lookup:
+#   REPLACE PatientID var:patient_id  requires  ids[file]['patient_id'] = '<value>'
+#
+# Example:
+#   redact SOURCE TARGET
+# PatientID comes from each immediate subfolder name under SOURCE.
+
+%header
+
+# --- replace ---
+REPLACE PatientName ANONYMOUS
+REPLACE PatientID var:patient_id
+
+# --- remove ---
+REMOVE AdditionalPatientHistory
+REMOVE AdmittingDiagnosesDescription
+REMOVE OriginalAttributesSequence
+REMOVE NameOfPhysiciansReadingStudy
+REMOVE OperatorsName
+REMOVE OtherPatientIDs
+REMOVE OtherPatientNames
+REMOVE PatientAddress
+REMOVE PatientBirthName
+REMOVE PatientComments
+REMOVE PatientMotherBirthName
+REMOVE PatientTelephoneNumbers
+REMOVE PerformingPhysicianName
+REMOVE PhysiciansOfRecord
+REMOVE RequestingPhysician
+REMOVE RequestingService
+REMOVE StudyComments
+REMOVE DeviceSerialNumber
+REMOVE RequestAttributesSequence
+REMOVE ReferringPhysicianIdentificationSequence
+REMOVE PhysiciansOfRecordIdentificationSequence
+REMOVE PhysiciansReadingStudyIdentificationSequence
+REMOVE ReferencedPatientSequence
+REMOVE PerformingPhysicianIdentificationSequence
+REMOVE OperatorIdentificationSequence
+
+# --- blank ---
+BLANK ReferringPhysicianName
+BLANK PatientBirthDate
+BLANK AccessionNumber
+BLANK FillerOrderNumberImagingServiceRequest
+
+# --- document (0012,0063 DeidentificationMethod, multi-valued LO) ---
+ADD DeidentificationMethod EDRN ingestion §1.1 header redaction applied\Removed or blanked potential identifying attributes per workflow
+
+# --- sequence_remove_or_blank ---
+REMOVE ReferencedStudySequence
+REMOVE ReferencedPerformedProcedureStepSequence

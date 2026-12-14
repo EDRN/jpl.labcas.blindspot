@@ -1,8 +1,19 @@
 # encoding: utf-8
 
-'''DICOM redaction pipeline for blindspot.'''
+'''🦮 DICOM redaction for blindspot.'''
 
-from .config import RedactionConfig, default_config_path, load_config
-from .pipeline import Counters, run_pipeline
+from .redact import (
+    Counters,
+    default_recipe_resource,
+    load_recipe,
+    patient_id_for_file,
+    run_redaction,
+)
 
-__all__ = ['Counters', 'RedactionConfig', 'default_config_path', 'load_config', 'run_pipeline']
+__all__ = [
+    'Counters',
+    'default_recipe_resource',
+    'load_recipe',
+    'patient_id_for_file',
+    'run_redaction',
+]

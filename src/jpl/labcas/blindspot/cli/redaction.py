@@ -1,52 +1,31 @@
 # encoding: utf-8
 
-'''Console script: YAML-driven DICOM header redaction.'''
+'''🦮 Console script: deid-driven DICOM header redaction.'''
 
 from __future__ import annotations
 
-import argparse
-import logging
-import sys
+import argparse, logging, sys
 from pathlib import Path
 
-from jpl.labcas.blindspot import __version__
-from jpl.labcas.blindspot.dicom.config import default_config_path, load_config
-from jpl.labcas.blindspot.dicom.pipeline import run_pipeline
+from jpl.labcas.blindspot import VERSION
+from jpl.labcas.blindspot.dicom.redact import load_recipe, run_redaction
 
 _logger = logging.getLogger(__name__)
 
 _DESCRIPTION = (
-    'Read DICOM files from SOURCE, apply YAML-configured header redaction, and write them to TARGET. '
-    'SOURCE is never modified.'
+    'Read DICOM files from SOURCE, apply the deid ingestion-redaction recipe, and write them to TARGET. '
+    'SOURCE is never modified. PatientID for each file is the name of its immediate subfolder under SOURCE.'
 )
-
-
-def _parse_variable(text: str) -> tuple[str, str]:
-    if '=' not in text:
-        raise argparse.ArgumentTypeError(f'Expected NAME=VALUE, got {text!r}')
-    name, value = text.split('=', 1)
-    name = name.strip()
-    if not name:
-        raise argparse.ArgumentTypeError(f'Variable name must not be empty in {text!r}')
-    return name, value
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=_DESCRIPTION)
-    parser.add_argument('--version', action='version', version=__version__)
+    parser.add_argument('--version', action='version', version=VERSION)
     parser.add_argument(
         '--config',
         type=Path,
         default=None,
-        help=f'Redaction YAML (default: built-in ingestion redaction config)',
-    )
-    parser.add_argument(
-        '--variable',
-        action='append',
-        default=[],
-        metavar='NAME=VALUE',
-        type=_parse_variable,
-        help='Substitution value for replace rules (repeatable)',
+        help='deid recipe file (default: bundled deid.dicom.ingestion-redaction)',
     )
     parser.add_argument(
         '-n',
@@ -60,7 +39,11 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'],
         help='Logging level (default: INFO)',
     )
-    parser.add_argument('source', type=Path, help='Folder to scan for DICOM files')
+    parser.add_argument(
+        'source',
+        type=Path,
+        help='Folder to scan; each immediate subfolder name becomes PatientID for files beneath it',
+    )
     parser.add_argument('target', type=Path, help='Folder to write redacted DICOM files')
     return parser
 
@@ -82,25 +65,27 @@ def _validate_paths(source: Path, target: Path) -> None:
 def main(argv: list[str] | None = None) -> None:
     args = _build_parser().parse_args(argv)
     logging.basicConfig(level=args.loglevel, format='%(levelname)s %(message)s')
-    variables = dict(args.variable)
 
     try:
-        config = load_config(args.config)
-        config.validate_variables(variables)
+        recipe = load_recipe(args.config)
         _validate_paths(args.source, args.target)
     except (OSError, ValueError) as ex:
         _logger.error('%s', ex)
         sys.exit(2)
 
-    totals = run_pipeline(args.source, args.target, config, variables, dry_run=args.dry_run)
+    totals = run_redaction(
+        args.source,
+        args.target,
+        recipe=recipe,
+        dry_run=args.dry_run,
+    )
     action = 'Would redact' if args.dry_run else 'Redacted'
     _logger.info(
-        '%s %d; already redacted %d; unreadable %d; failed %d',
+        '%s %d; failed %d; skipped %d',
         action,
         totals.redacted,
-        totals.unchanged,
-        totals.unreadable,
         totals.failed,
+        totals.skipped,
     )
     if totals.failed:
         sys.exit(1)

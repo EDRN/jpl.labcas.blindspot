@@ -1,3 +1,3 @@
 # encoding: utf-8
 
-'''Bundled YAML configuration for blindspot tools.'''
+'''🦮 Bundled deid recipes for blindspot tools.'''

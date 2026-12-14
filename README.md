@@ -19,8 +19,38 @@ Replace `VERSION` with the version you want to install. Use a `pip` from a virtu
 
 ## 🚀 Usage
 
-Using this software first requires preparing the data to be "ingested" ("published") into LabcAS on the local disk.
+Using this software first requires preparing the data to be "ingested" ("published") into LabCAS on the local disk. The processing then happens in phases:
 
+0. "Raw": raw data from S3 or Aspera
+1. "QC": ingestion for header redaction and quality control
+2. "Interim": standardized de-identification and scrubbing of site identity
+3. "Blinded": study-specific blinding and concealment of participant linkage
+
+
+
+
+### 🕶️ Header redaction with `redact`
+
+Phase one (ingestion QC header redaction) uses [pydicom/deid](https://github.com/pydicom/deid) with the bundled recipe [`deid.dicom.ingestion-redaction`](src/jpl/labcas/blindspot/configs/deid.dicom.ingestion-redaction). The `redact` console script applies that recipe and writes redacted copies under a separate target folder (`SOURCE` is never modified):
+
+    redact SOURCE TARGET
+
+`PatientID` is taken from the path: each **immediate subfolder** of `SOURCE` is the patient ID for every DICOM beneath it. For example, under `tests/dicom/collection/site`, files in `…/site/1234567/…` get patient ID `1234567`. If `SOURCE` is instead `tests/dicom/collection`, those same files get patient ID `site`.
+
+Relative paths under `SOURCE` are preserved under `TARGET`. To use a different deid recipe file:
+
+    redact --config /path/to/custom.deid SOURCE TARGET
+
+
+### ⏳ The Workflow
+
+- Receive data from S3 or Aspera to SOURCE
+- Run `redact SOURCE INGESTION` (see above)
+- Run [validator](https://github.com/EDRN/jpl.labcas.validator) on INGESTION
+- Send reports
+- If approved after reports, publish INGESTION to LabCAS
+- Await approval of INGESTION version in LabCAS
+- If approved, …
 
 
 ## 🔧 Development

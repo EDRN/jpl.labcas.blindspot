@@ -2,4 +2,10 @@
 
 '''🦮 JPL LabCAS Blindspot.'''
 
-__version__ = '0.0.0'
+from importlib.metadata import PackageNotFoundError, version
+
+
+try:
+    __version__ = VERSION = version('jpl.labcas.blindspot')
+except PackageNotFoundError:
+    __version__ = VERSION = '0.0.0'

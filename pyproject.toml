@@ -1,14 +1,19 @@
 [project]
 name = 'jpl.labcas.blindspot'
 version = '0.0.0'
-requires-python = '>=3.11'
+
+# This depends on luwakx-0.1.1 which depends on scikit-image-0.26.0, which is not compatible with
+# Python 3.14 or 3.15, so we'll "pin" to 3.13.
+requires-python = '~=3.13.9'
+
 dependencies = [
+    'deid ~= 0.4.13',
     'requests ~= 2.34.2',
     'humanize ~= 4.15.0',
-    'pydicom ~= 3.0.1',
     'pysolr ~= 3.10.0',
     'tqdm ~= 4.67.1',
     'PyYAML ~= 6.0.2',
+    'luwakx ~= 0.1.1'
 ]
 authors = [
     {name = 'Sean Kelly', email='kelly@seankelly.biz'}

@@ -4,7 +4,7 @@
          "blindedId" : "3541234567",
          "dateOffsetDays" : "-48",
          "imageEventExternalID" : "455055",
-         "imageEventIdentifier" : "2345678",
+         "imageEventIdentifier" : "1234567",
          "imageTypeText" : "CT scan",
          "participantExternalID" : "3549981234",
          "participantId" : "18435400440",
@@ -15,10 +15,10 @@
          "visitTypeText" : "1 - Baseline"
       },
       {
-         "blindedId" : "3540123456",
+         "blindedId" : "3542345678",
          "dateOffsetDays" : "-30",
          "imageEventExternalID" : "7654321",
-         "imageEventIdentifier" : "9876543",
+         "imageEventIdentifier" : "2345678",
          "imageTypeText" : "CT scan",
          "participantExternalID" : "3542222222",
          "participantId" : "28435400222",

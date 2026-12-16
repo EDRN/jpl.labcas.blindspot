@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
 
 from .const import DMCC_TOKEN_API, DMCC_IMAGE_EVENTS
 import requests
@@ -32,6 +34,9 @@ class ImageEvent:
     Attributes are the stable view of a record. ``from_record`` is the only
     place that reads DMCC JSON keys, so a payload change stays confined there.
     Values are kept as the API sends them, including numeric-looking strings.
+
+    ``reference_event_text`` is optional: the API does not yet always provide
+    ``referenceEventText``. When absent, it is the empty string.
     '''
 
     blinded_id: str
@@ -46,6 +51,7 @@ class ImageEvent:
     shared_blinded_id: str
     site_id: str
     visit_type_text: str
+    reference_event_text: str = ''
 
     @classmethod
     def from_record(cls, record: dict) -> ImageEvent:
@@ -65,6 +71,7 @@ class ImageEvent:
             shared_blinded_id=record['sharedBlindedId'],
             site_id=record['siteId'],
             visit_type_text=record['visitTypeText'],
+            reference_event_text=str(record.get('referenceEventText') or ''),
         )
 
 
@@ -73,4 +80,24 @@ def get_image_events(protocol_id: int, token: str) -> list[ImageEvent]:
     headers = {'Authorization': f'Bearer {token}'}
     params = {'protocolId': protocol_id}
     response = requests.get(DMCC_IMAGE_EVENTS, headers=headers, params=params)
+    response.raise_for_status()
     return [ImageEvent.from_record(record) for record in response.json()['imagingEventRecords']]
+
+
+def load_image_events(path: str | Path) -> list[ImageEvent]:
+    '''Load image events from a JSON file shaped like the DMCC GetAllImageEvents response.'''
+    payload = json.loads(Path(path).read_text(encoding='utf-8'))
+    records = payload.get('imagingEventRecords')
+    if not isinstance(records, list):
+        raise ValueError(f'No imagingEventRecords list in {path}')
+    return [ImageEvent.from_record(record) for record in records]
+
+
+def events_by_identifier(events: list[ImageEvent]) -> dict[str, ImageEvent]:
+    '''Index events by ``image_event_identifier`` (the internal event folder name).'''
+    return {event.image_event_identifier: event for event in events}
+
+
+def events_by_external_id(events: list[ImageEvent]) -> dict[str, ImageEvent]:
+    '''Index events by ``image_event_external_id`` (the ``E-<id>`` Interim folder name without prefix).'''
+    return {event.image_event_external_id: event for event in events}

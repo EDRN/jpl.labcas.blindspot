@@ -1,0 +1,50 @@
+# EDRN Imaging Collection Workflow — Interim overrides for sections 2.2 and inherited 1.1.
+# Appended by build_interim_recipe() after matching lines are stripped from the luwakx-
+# generated PS3.15 recipe. Values that vary per event use deid var: lookups.
+
+%header
+
+# --- section 2.2: EDRN header updates ---
+REPLACE PatientName var:patient_name
+REPLACE PatientID var:patient_id
+REPLACE StudyID var:study_id
+REPLACE ClinicalTrialTimePointID var:clinical_trial_time_point_id
+# LongitudinalTemporalOffsetFromEvent (FD) and LongitudinalTemporalEventType are set in finalize.
+
+# --- section 2.2: proposed removals (confirm with LTP2 investigators) ---
+REMOVE Allergies
+REMOVE SpecialNeeds
+REMOVE PatientState
+
+# --- inherited section 1.1 (re-applied in case SOURCE was not redacted) ---
+REMOVE AdditionalPatientHistory
+REMOVE AdmittingDiagnosesDescription
+REMOVE OriginalAttributesSequence
+REMOVE NameOfPhysiciansReadingStudy
+REMOVE OperatorsName
+REMOVE OtherPatientIDs
+REMOVE OtherPatientNames
+REMOVE PatientAddress
+REMOVE PatientBirthName
+REMOVE PatientComments
+REMOVE PatientMotherBirthName
+REMOVE PatientTelephoneNumbers
+REMOVE PerformingPhysicianName
+REMOVE PhysiciansOfRecord
+REMOVE RequestingPhysician
+REMOVE RequestingService
+REMOVE StudyComments
+REMOVE DeviceSerialNumber
+REMOVE RequestAttributesSequence
+REMOVE ReferringPhysicianIdentificationSequence
+REMOVE PhysiciansOfRecordIdentificationSequence
+REMOVE PhysiciansReadingStudyIdentificationSequence
+REMOVE ReferencedPatientSequence
+REMOVE PerformingPhysicianIdentificationSequence
+REMOVE OperatorIdentificationSequence
+REMOVE ReferencedStudySequence
+REMOVE ReferencedPerformedProcedureStepSequence
+BLANK ReferringPhysicianName
+BLANK PatientBirthDate
+BLANK AccessionNumber
+BLANK FillerOrderNumberImagingServiceRequest

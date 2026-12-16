@@ -8,6 +8,7 @@ import argparse, logging, sys
 from pathlib import Path
 
 from jpl.labcas.blindspot import VERSION
+from jpl.labcas.blindspot.cli.common import validate_source_target
 from jpl.labcas.blindspot.dicom.redact import load_recipe, run_redaction
 
 _logger = logging.getLogger(__name__)
@@ -48,27 +49,13 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _validate_paths(source: Path, target: Path) -> None:
-    if not source.is_dir():
-        raise ValueError(f'Not a directory: {source}')
-    source_resolved = source.resolve()
-    target_resolved = target.resolve() if target.exists() else (target.parent.resolve() / target.name)
-    if source_resolved == target_resolved:
-        raise ValueError('SOURCE and TARGET must be different folders')
-    try:
-        target_resolved.relative_to(source_resolved)
-    except ValueError:
-        return
-    raise ValueError('TARGET must not be inside SOURCE')
-
-
 def main(argv: list[str] | None = None) -> None:
     args = _build_parser().parse_args(argv)
     logging.basicConfig(level=args.loglevel, format='%(levelname)s %(message)s')
 
     try:
         recipe = load_recipe(args.config)
-        _validate_paths(args.source, args.target)
+        validate_source_target(args.source, args.target)
     except (OSError, ValueError) as ex:
         _logger.error('%s', ex)
         sys.exit(2)

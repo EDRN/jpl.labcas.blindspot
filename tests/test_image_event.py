@@ -5,13 +5,19 @@
 import json
 from dataclasses import FrozenInstanceError
 from importlib.resources import files
+from pathlib import Path
 
 import pytest
 
 from jpl.labcas.blindspot.const import DMCC_IMAGE_EVENTS
-from jpl.labcas.blindspot.dmcc_api import ImageEvent, get_image_events
+from jpl.labcas.blindspot.dmcc_api import (
+    ImageEvent,
+    events_by_identifier,
+    get_image_events,
+    load_image_events,
+)
 
-# JSON keys ImageEvent.from_record reads. A payload change belongs in that method.
+# JSON keys ImageEvent.from_record requires. A payload change belongs in that method.
 _RECORD_KEYS = (
     'blindedId',
     'dateOffsetDays',
@@ -33,7 +39,7 @@ _EXPECTED = (
         blinded_id='3541234567',
         date_offset_days='-48',
         image_event_external_id='455055',
-        image_event_identifier='2345678',
+        image_event_identifier='1234567',
         image_type_text='CT scan',
         participant_external_id='3549981234',
         participant_id='18435400440',
@@ -44,10 +50,10 @@ _EXPECTED = (
         visit_type_text='1 - Baseline',
     ),
     ImageEvent(
-        blinded_id='3540123456',
+        blinded_id='3542345678',
         date_offset_days='-30',
         image_event_external_id='7654321',
-        image_event_identifier='9876543',
+        image_event_identifier='2345678',
         image_type_text='CT scan',
         participant_external_id='3542222222',
         participant_id='28435400222',
@@ -109,12 +115,20 @@ def test_sample_records_keep_api_string_values():
     assert event.site_id == '84'
     assert event.shared_blinded_event_id == ''
     assert event.shared_blinded_id == ''
+    assert event.reference_event_text == ''
 
 
 def test_from_record_ignores_unknown_keys():
     record = dict(_load_records()[0])
     record['futureField'] = 'not part of the current schema'
     assert ImageEvent.from_record(record) == _EXPECTED[0]
+
+
+def test_from_record_optional_reference_event_text():
+    record = dict(_load_records()[0])
+    record['referenceEventText'] = 'BASELINE'
+    event = ImageEvent.from_record(record)
+    assert event.reference_event_text == 'BASELINE'
 
 
 @pytest.mark.parametrize('missing_key', _RECORD_KEYS)
@@ -137,6 +151,9 @@ def test_get_image_events_returns_sample_image_events(monkeypatch):
     captured = {}
 
     class _Response:
+        def raise_for_status(self):
+            return None
+
         def json(self):
             return payload
 
@@ -156,3 +173,12 @@ def test_get_image_events_returns_sample_image_events(monkeypatch):
     }
     assert events == list(_EXPECTED)
     assert all(isinstance(event, ImageEvent) for event in events)
+
+
+def test_load_image_events_from_fixture():
+    path = Path(__file__).parent / 'api-test-data.json'
+    events = load_image_events(path)
+    assert events == list(_EXPECTED)
+    by_id = events_by_identifier(events)
+    assert by_id['1234567'].image_event_external_id == '455055'
+    assert by_id['2345678'].participant_external_id == '3542222222'

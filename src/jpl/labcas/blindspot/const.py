@@ -10,6 +10,8 @@ PROTOCOL_RDF_SOURCE = 'https://edrn.jpl.nasa.gov/cancerdataexpo/rdf-data/protoco
 DMCC_TOKEN_API      = 'https://www.compass.fhcrc.org/edrnauthapi/auth/token'
 DMCC_IMAGE_EVENTS   = 'https://www.compass.fhcrc.org/edrnrestws/Data/GetAllImageEvents'
 DEFAULT_PROTOCOL    = 430  # 430 is for Prostate MRI
+LTP2_PROTOCOL       = 354  # 354 is for LTP2 (section 3.5.1)
+BLINDED_DATE        = '19600101'
 DEFAULT_TOKEN_ID    = '59502649ee224c2fa58362d336e4c92c'
 LABCAS_DATA_PREFIX  = '/labcas-data'
 
@@ -21,6 +23,9 @@ DICOM_SERIES_NS = uuid.uuid5(LABCAS_UUID_NAMESPACE, 'edrn:labcas:series-instance
 DICOM_STUDY_NS = uuid.uuid5(LABCAS_UUID_NAMESPACE, 'edrn:labcas:study-instance')
 DICOM_FRAME_OF_REFERENCE_NS = uuid.uuid5(LABCAS_UUID_NAMESPACE, 'edrn:labcas:frame-of-reference')
 DICOM_SOP_CLASS_NS = uuid.uuid5(LABCAS_UUID_NAMESPACE, 'edrn:labcas:sop-class')
+# Single namespace for Interim (section 2.4) UID regeneration. One namespace keeps
+# referential integrity: a referencing attribute does not say which UID type it points to.
+DICOM_UID_NS = uuid.uuid5(LABCAS_UUID_NAMESPACE, 'edrn:labcas:uid')
 
 # OIDs
 

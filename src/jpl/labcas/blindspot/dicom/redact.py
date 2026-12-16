@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import logging, os
 from collections.abc import Iterator
-from dataclasses import dataclass
 from importlib.resources import as_file, files
 from pathlib import Path
 
@@ -14,21 +13,14 @@ from deid.config import DeidRecipe
 from deid.dicom import get_files, replace_identifiers
 from deid.dicom.utils import save_dicom
 
+from .common import Counters, event_id_for_file, relative_under_source
+
 _logger = logging.getLogger(__name__)
 
 _DEFAULT_RECIPE = 'deid.dicom.ingestion-redaction'
 
-
-@dataclass
-class Counters:
-    redacted: int = 0
-    failed: int = 0
-    skipped: int = 0
-
-    def merge(self, other: Counters) -> None:
-        self.redacted += other.redacted
-        self.failed += other.failed
-        self.skipped += other.skipped
+# Backwards-compatible alias used by tests and package exports.
+patient_id_for_file = event_id_for_file
 
 
 def default_recipe_resource():
@@ -46,35 +38,6 @@ def load_recipe(config: str | Path | None = None) -> DeidRecipe:
 
     with as_file(default_recipe_resource()) as recipe_path:
         return DeidRecipe(str(recipe_path))
-
-
-def patient_id_for_file(source_root: Path, dicom_file: str | Path) -> str:
-    '''Return the patient ID for `dicom_file`: the first path component under `source_root`.
-
-    Example: source ``…/site`` and file ``…/site/1234567/series/1.dcm`` → ``1234567``.
-    '''
-    absolute = Path(os.path.abspath(dicom_file))
-    try:
-        relative = absolute.relative_to(source_root)
-    except ValueError as ex:
-        raise ValueError(
-            f'DICOM {dicom_file} is not under source folder {source_root}'
-        ) from ex
-    parts = relative.parts
-    if len(parts) < 2:
-        raise ValueError(
-            f'DICOM {dicom_file} is not under a patient subfolder of {source_root}'
-        )
-    return parts[0]
-
-
-def _relative_under_source(source_root: Path, dicom_file: str | Path) -> Path:
-    absolute = Path(os.path.abspath(dicom_file))
-    try:
-        return absolute.relative_to(source_root)
-    except ValueError:
-        # get_files may resolve through symlinks outside source; keep basename only.
-        return Path(absolute.name)
 
 
 def _iter_dicom_files(source: Path) -> Iterator[str]:
@@ -140,7 +103,7 @@ def run_redaction(
         return totals
 
     for dicom_file, dataset in zip(eligible, cleaned, strict=True):
-        relative = _relative_under_source(source_root, dicom_file)
+        relative = relative_under_source(source_root, dicom_file)
         output_folder = target_root / relative.parent
         try:
             output_folder.mkdir(parents=True, exist_ok=True)

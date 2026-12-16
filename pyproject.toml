@@ -46,6 +46,8 @@ Issues = 'https://github.com/EDRN/jpl.labcas.blindspot/issues'
 
 [project.scripts]
 redact = 'jpl.labcas.blindspot.cli.redaction:main'
+scrub = 'jpl.labcas.blindspot.cli.scrubbing:main'
+blind = 'jpl.labcas.blindspot.cli.blinding:main'
 
 [tool.hatch.build.targets.wheel]
 packages = ['src/jpl']

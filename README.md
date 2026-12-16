@@ -42,6 +42,42 @@ Relative paths under `SOURCE` are preserved under `TARGET`. To use a different d
     redact --config /path/to/custom.deid SOURCE TARGET
 
 
+### 🧼 Interim scrubbing with `scrub`
+
+Phase two (Interim / Public-Ready) applies EDRN Imaging Collection Workflow section 2: the DICOM PS3.15 Basic Application Level Confidentiality Profile with EDRN options (2.1), EDRN header updates from the DMCC image event API (2.2), the EDRN date shift (2.3), keyed deterministic `2.25` UID regeneration (2.4), and sanitized output paths (2.5). `SOURCE` is never modified.
+
+    export BLINDSPOT_UID_KEY='your-shared-secret'
+    scrub --events-json tests/api-test-data.json --pixel-data-reviewed SOURCE TARGET
+
+Or with the live DMCC API (prompts for the client secret unless `CLIENT_SECRET` is set):
+
+    export BLINDSPOT_UID_KEY='your-shared-secret'
+    export CLIENT_SECRET='your-client-secret'
+    scrub --protocol 430 --pixel-data-reviewed SOURCE TARGET
+
+Each **immediate subfolder** of `SOURCE` is an internal image event identifier matched to `imageEventIdentifier` from the DMCC. Output is written under `TARGET/E-<ImageEventExternalID>/…`. Path components that expose internal or site identifiers cause the file to fail (not written). Kept free-text descriptors are listed in `TARGET/../scrub-review.csv` (or `--review-file`) for human sign-off.
+
+Required: `--uid-key` or `BLINDSPOT_UID_KEY` (must stay stable across runs). Useful options: `--uid-map`, `--save-recipe`, `--clean-graphics`, `--clean-structured-content`, `-n` / `--dry-run`.
+
+
+### 🙈 Blinded analysis with `blind`
+
+Phase three (Blinded Analysis) applies EDRN Imaging Collection Workflow section 3 to the Interim output of `scrub`: event-level identifiers and header updates (3.1), dates fixed to `19600101` with Interim times preserved (3.2), UID regeneration with a separate blinding key (3.3), visit/linkage descriptor checks and flattened output paths (3.4), and LTP2 study-specific rules when `--protocol 354` is given (3.5.1). `SOURCE` is never modified.
+
+    export BLINDSPOT_BLIND_UID_KEY='a-different-secret'
+    blind --protocol 354 --events-json tests/api-test-data.json INTERIM BLINDED
+
+Or with the live DMCC API (prompts for the client secret unless `CLIENT_SECRET` is set):
+
+    export BLINDSPOT_BLIND_UID_KEY='a-different-secret'
+    export CLIENT_SECRET='your-client-secret'
+    blind --protocol 354 INTERIM BLINDED
+
+Each **immediate subfolder** of `SOURCE` is an Interim `E-<ImageEventExternalID>` folder matched against `imageEventExternalID` from the DMCC. Output is flattened to `TARGET/E-<ImageEventExternalID>/<hash>.dcm` (where `<hash>` is the first 32 hex characters of `sha256` of the final `SOPInstanceUID`), concealing source folder names and filenames. When `--protocol 354` (LTP2) is specified, only Baseline events are included and `ClinicalTrialTimePointID` is set to `BASELINE` rather than blank. Kept descriptors and any multi-day events are recorded in `TARGET/../blind-review.csv` (or `--review-file`) for human sign-off.
+
+Required: `-p` / `--protocol`, plus `--blind-uid-key` or `BLINDSPOT_BLIND_UID_KEY` (must differ from `BLINDSPOT_UID_KEY`) unless `--retain-interim-uids` is passed. Useful options: `--retain-interim-uids`, `--uid-map`, `--review-file`, `-n` / `--dry-run`.
+
+
 ### ⏳ The Workflow
 
 - Receive data from S3 or Aspera to SOURCE
@@ -50,7 +86,9 @@ Relative paths under `SOURCE` are preserved under `TARGET`. To use a different d
 - Send reports
 - If approved after reports, publish INGESTION to LabCAS
 - Await approval of INGESTION version in LabCAS
-- If approved, …
+- If approved, run `scrub INGESTION INTERIM` (see above)
+- Run `blind --protocol PROTOCOL INTERIM BLINDED` (see above)
+- …
 
 
 ## 🔧 Development

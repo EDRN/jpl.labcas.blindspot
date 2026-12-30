@@ -2,6 +2,10 @@
 
 Blindspot is a set of tools supporting the JPL LabCAS imaging workflow for the Early Detection Research Network (EDRN). It is named "Blindspot" because it is used to patch DICOM files and metadata in Solr with information from the DMCC image event API, enabling them to be "blinded" to researchers to avoid bias when analyzing the data.
 
+This repository contains the source code for the Blindspot software, including the code for the tools and the code for the website. It's based on @hoodriverheather's [EDRN Imaging Collection Workflow - UID revison](https://docs.google.com/document/d/1w-YIa_8W8HHE1qSybeBpD9MjWfELI5_P4K8l28Kbol0/edit?tab=t.0#heading=h.vq76ut3y2dse).
+
+Why is this called the "UID revision"? Don't know 🤷
+
 
 ## 🎯 Features
 
@@ -35,7 +39,7 @@ Phase one (ingestion QC header redaction) uses [pydicom/deid](https://github.com
 
     redact SOURCE TARGET
 
-`PatientID` is taken from the path: each **immediate subfolder** of `SOURCE` is the patient ID for every DICOM beneath it. For example, under `tests/dicom/collection/site`, files in `…/site/1234567/…` get patient ID `1234567`. If `SOURCE` is instead `tests/dicom/collection`, those same files get patient ID `site`.
+`PatientID` is taken from the path: each **immediate subfolder** of `SOURCE` is the patient ID for every DICOM beneath it. For example, under `tests/dicom/spot-check/site-name`, files in `…/site-name/1234567/…` get patient ID `1234567`. If `SOURCE` is instead `tests/dicom/spot-check`, those same files get patient ID `site-name`.
 
 Relative paths under `SOURCE` are preserved under `TARGET`. To use a different deid recipe file:
 
@@ -57,6 +61,10 @@ Or with the live DMCC API (prompts for the client secret unless `CLIENT_SECRET` 
 
 Each **immediate subfolder** of `SOURCE` is an internal image event identifier matched to `imageEventIdentifier` from the DMCC. Output is written under `TARGET/E-<ImageEventExternalID>/…`. Path components that expose internal or site identifiers cause the file to fail (not written). Kept free-text descriptors are listed in `TARGET/../scrub-review.csv` (or `--review-file`) for human sign-off.
 
+Per PS3.15 section E.1.1, the File Meta Information of each output file is replaced with one describing Blindspot as the de-identifying application: only the transfer syntax and the media storage SOP class and instance UIDs are carried over, while Implementation Class UID (0002,0012), Implementation Version Name (0002,0013), and Source Application Entity Title (0002,0016) are set to Blindspot's own values and every other group 0002 element is dropped. Institution Name (0008,0080) and Station Name (0008,1010) are removed rather than replaced with a dummy value.
+
+When `--protocol 354` (LTP2) is specified, PET images are skipped and never written to `TARGET`. A file is PET when its `Modality` (0008,0060) is `PT` or, failing that, when its `SOPClassUID` (0008,0016) is PET Image Storage (`1.2.840.10008.5.1.4.1.1.128`). Skipped PET files are counted as skipped, not failed. No other protocol skips PET.
+
 Required: `--uid-key` or `BLINDSPOT_UID_KEY` (must stay stable across runs). Useful options: `--uid-map`, `--save-recipe`, `--clean-graphics`, `--clean-structured-content`, `-n` / `--dry-run`.
 
 
@@ -73,7 +81,7 @@ Or with the live DMCC API (prompts for the client secret unless `CLIENT_SECRET` 
     export CLIENT_SECRET='your-client-secret'
     blind --protocol 354 INTERIM BLINDED
 
-Each **immediate subfolder** of `SOURCE` is an Interim `E-<ImageEventExternalID>` folder matched against `imageEventExternalID` from the DMCC. Output is flattened to `TARGET/E-<ImageEventExternalID>/<hash>.dcm` (where `<hash>` is the first 32 hex characters of `sha256` of the final `SOPInstanceUID`), concealing source folder names and filenames. When `--protocol 354` (LTP2) is specified, only Baseline events are included and `ClinicalTrialTimePointID` is set to `BASELINE` rather than blank. Kept descriptors and any multi-day events are recorded in `TARGET/../blind-review.csv` (or `--review-file`) for human sign-off.
+Each **immediate subfolder** of `SOURCE` is an Interim `E-<ImageEventExternalID>` folder matched against `imageEventExternalID` from the DMCC. Output is flattened to `TARGET/E-<ImageEventExternalID>/<hash>.dcm` (where `<hash>` is the first 32 hex characters of `sha256` of the final `SOPInstanceUID`), concealing source folder names and filenames. When `--protocol 354` (LTP2) is specified, only Baseline events are included, `ClinicalTrialTimePointID` is set to `BASELINE` rather than blank, and PET images are skipped (detected the same way as in `scrub`). Kept descriptors and any multi-day events are recorded in `TARGET/../blind-review.csv` (or `--review-file`) for human sign-off.
 
 Required: `-p` / `--protocol`, plus `--blind-uid-key` or `BLINDSPOT_BLIND_UID_KEY` (must differ from `BLINDSPOT_UID_KEY`) unless `--retain-interim-uids` is passed. Useful options: `--retain-interim-uids`, `--uid-map`, `--review-file`, `-n` / `--dry-run`.
 
@@ -95,7 +103,23 @@ Required: `-p` / `--protocol`, plus `--blind-uid-key` or `BLINDSPOT_BLIND_UID_KE
 
 Install the development version from the git-cloned source with:
 
+    git clone https://github.com/EDRN/jpl.labcas.blindspot.git
+    cd jpl.labcas.blindspot
+    pre-commit install
+    python -m venv .venv
+    source .venv/bin/activate
     pip install --editable '.[dev]'
+
+The pre-commit hooks will automatically run the secrets detection. If new secrets are discovered, you can run
+
+    ./support/detect-secrets-baseline.sh scan
+    ./support/detect-secrets-baseline.sh audit
+
+then review if there are actual secrets that may need to be masked or which are not actual secrets. Finally, run
+
+    git add .secrets.baseline
+
+then continue to with the commit.
 
 
 ### 🧪 Testing

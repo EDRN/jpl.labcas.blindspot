@@ -11,7 +11,11 @@ import pydicom
 import pytest
 from pydicom.dataset import Dataset
 from pydicom.sequence import Sequence
-from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian
+from pydicom.uid import (
+    CTImageStorage,
+    ExplicitVRLittleEndian,
+    PositronEmissionTomographyImageStorage,
+)
 
 from jpl.labcas.blindspot.cli.blinding import main as blind_main
 from jpl.labcas.blindspot.const import BLINDED_DATE, LTP2_PROTOCOL
@@ -22,6 +26,7 @@ from jpl.labcas.blindspot.dicom.blind import (
     is_baseline,
     run_blind,
 )
+from jpl.labcas.blindspot.dicom.common import is_pet_image
 from jpl.labcas.blindspot.dicom.scrub import run_scrub
 from jpl.labcas.blindspot.dicom.uids import UidMapper
 from jpl.labcas.blindspot.dmcc_api import (
@@ -47,8 +52,13 @@ def _build_interim(
     baseline_series_desc: str = 'Axial soft tissue',
     baseline_study_desc: str = 'Chest CT Baseline visit',
     followup_series_desc: str = 'Follow-up 12 months axial',
+    include_pet: bool = False,
 ) -> tuple[Path, list[ImageEvent]]:
-    '''Run run_scrub on synthetic DICOM to produce a realistic Interim SOURCE folder.'''
+    '''Run run_scrub on synthetic DICOM to produce a realistic Interim SOURCE folder.
+
+    With ``include_pet``, the baseline event also gets two PET files: one marked by
+    Modality ``PT`` and one with no Modality, identifiable only by SOPClassUID.
+    '''
     events = _events()
     ingestion = tmp_path / 'ingestion'
     interim = tmp_path / 'interim'
@@ -73,6 +83,26 @@ def _build_interim(
         with_nested_dt=True,
     )
 
+    if include_pet:
+        _write_synthetic(
+            ingestion / '1234567' / 'pet_series' / 'pet1.dcm',
+            patient_id='1234567',
+            study_date='20200115',
+            study_time='102000',
+            series_description='PET AC',
+            modality='PT',
+            sop_class_uid=PositronEmissionTomographyImageStorage,
+        )
+        _write_synthetic(
+            ingestion / '1234567' / 'pet_series' / 'pet2.dcm',
+            patient_id='1234567',
+            study_date='20200115',
+            study_time='102100',
+            series_description='PET NAC',
+            modality=None,
+            sop_class_uid=PositronEmissionTomographyImageStorage,
+        )
+
     if include_followup:
         # Event 2345678 -> E-7654321 (12 - 12 months, participantExternalID=3542222222, offset=-30)
         _write_synthetic(
@@ -94,7 +124,7 @@ def _build_interim(
         review_file=tmp_path / 'scrub-review.csv',
     )
     assert totals.failed == 0
-    assert totals.scrubbed == (3 if include_followup else 2)
+    assert totals.scrubbed == 2 + (1 if include_followup else 0) + (2 if include_pet else 0)
     return interim, events
 
 
@@ -265,6 +295,87 @@ def test_run_blind_ltp2_protocol_354(tmp_path):
         assert str(ds.ClinicalTrialTimePointID) == 'BASELINE'
         methods = [str(m) for m in ds.DeidentificationMethod]
         assert 'EDRN 3.5.1 LTP2' in methods
+
+
+def _pet_count(folder: Path) -> int:
+    return sum(
+        is_pet_image(pydicom.dcmread(p, stop_before_pixels=True)) for p in folder.rglob('*.dcm')
+    )
+
+
+def test_run_blind_protocol_354_skips_pet(tmp_path):
+    interim, events = _build_interim(tmp_path, include_followup=False, include_pet=True)
+    # The Interim collection really does hold both PET files (scrub ran without a protocol).
+    assert _pet_count(interim) == 2
+    target = tmp_path / 'blinded'
+
+    totals = run_blind(
+        interim,
+        target,
+        events,
+        protocol=LTP2_PROTOCOL,
+        blind_uid_key=_BLIND_UID_KEY,
+    )
+    assert totals.blinded == 2
+    assert totals.skipped == 2
+    assert totals.failed == 0
+
+    outs = list(target.rglob('*.dcm'))
+    assert len(outs) == 2
+    assert _pet_count(target) == 0
+    assert all(pydicom.dcmread(p).Modality == 'CT' for p in outs)
+
+
+def test_run_blind_protocol_354_dry_run_skips_pet(tmp_path):
+    interim, events = _build_interim(tmp_path, include_followup=False, include_pet=True)
+    target = tmp_path / 'blinded'
+
+    totals = run_blind(
+        interim,
+        target,
+        events,
+        protocol=LTP2_PROTOCOL,
+        blind_uid_key=_BLIND_UID_KEY,
+        dry_run=True,
+    )
+    assert totals.blinded == 2
+    assert totals.skipped == 2
+    assert not target.exists()
+
+
+def test_run_blind_other_protocol_keeps_pet(tmp_path):
+    interim, events = _build_interim(tmp_path, include_followup=False, include_pet=True)
+    target = tmp_path / 'blinded'
+
+    totals = run_blind(
+        interim,
+        target,
+        events,
+        protocol=430,
+        blind_uid_key=_BLIND_UID_KEY,
+    )
+    assert totals.blinded == 4
+    assert totals.skipped == 0
+    assert totals.failed == 0
+    assert len(list(target.rglob('*.dcm'))) == 4
+    assert _pet_count(target) == 2
+
+
+@pytest.mark.parametrize(('protocol', 'expected_files', 'expected_pet'), [('354', 2, 0), ('430', 4, 2)])
+def test_cli_blind_protocol_pet_handling(
+    tmp_path, monkeypatch, protocol, expected_files, expected_pet
+):
+    interim, _ = _build_interim(tmp_path, include_followup=False, include_pet=True)
+    monkeypatch.delenv('BLINDSPOT_UID_KEY', raising=False)
+    monkeypatch.setenv('BLINDSPOT_BLIND_UID_KEY', _BLIND_UID_KEY)
+    target = tmp_path / 'blinded'
+    with pytest.raises(SystemExit) as exited:
+        blind_main(
+            ['--protocol', protocol, '--events-json', str(_EVENTS_JSON), str(interim), str(target)]
+        )
+    assert exited.value.code == 0
+    assert len(list(target.rglob('*.dcm'))) == expected_files
+    assert _pet_count(target) == expected_pet
 
 
 def test_run_blind_retain_interim_uids(tmp_path):

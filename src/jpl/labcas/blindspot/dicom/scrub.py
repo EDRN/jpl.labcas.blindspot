@@ -17,7 +17,14 @@ from deid.dicom.utils import save_dicom
 
 from jpl.labcas.blindspot import VERSION
 from jpl.labcas.blindspot.dmcc_api import ImageEvent, events_by_identifier
-from jpl.labcas.blindspot.dicom.common import Counters, event_id_for_file, relative_under_source
+from jpl.labcas.blindspot.dicom.common import (
+    Counters,
+    event_id_for_file,
+    excludes_pet,
+    is_pet_image,
+    relative_under_source,
+    replace_file_meta,
+)
 from jpl.labcas.blindspot.dicom.interim_functions import (
     DescriptorReview,
     EventContext,
@@ -97,11 +104,13 @@ def _code_sequence_items(recipes: Sequence[str], *, pixel_data_reviewed: bool) -
 
 
 def _read_header_basics(path: str | Path) -> dict:
-    '''Read StudyDate and a few identifying attributes without pixel data.'''
+    '''Read StudyDate, PET detection, and a few identifying attributes without pixel data.'''
     ds = pydicom.dcmread(
         str(path),
         stop_before_pixels=True,
         specific_tags=[
+            'SOPClassUID',
+            'Modality',
             'StudyDate',
             'PatientID',
             'PatientName',
@@ -113,6 +122,7 @@ def _read_header_basics(path: str | Path) -> dict:
         force=True,
     )
     return {
+        'is_pet': is_pet_image(ds),
         'study_date': parse_study_date(getattr(ds, 'StudyDate', None)),
         'patient_id': str(getattr(ds, 'PatientID', '') or ''),
         'patient_name': str(getattr(ds, 'PatientName', '') or ''),
@@ -132,7 +142,7 @@ def _finalize_dataset(
     pixel_data_reviewed: bool,
     event: ImageEvent,
 ) -> None:
-    '''Apply post-deid documentation tags, file meta UID sync, and preamble blanking.'''
+    '''Apply post-deid documentation tags, file meta replacement, and preamble blanking.'''
     dataset.DeidentificationMethod = _deidentification_method_values(recipes)
     dataset.DeidentificationMethodCodeSequence = _code_sequence_items(
         recipes, pixel_data_reviewed=pixel_data_reviewed
@@ -156,10 +166,9 @@ def _finalize_dataset(
     if pixel_data_reviewed:
         dataset.BurnedInAnnotation = 'NO'
 
-    # Keep file meta instance UID aligned with the dataset SOP Instance UID.
-    if hasattr(dataset, 'SOPInstanceUID') and getattr(dataset, 'file_meta', None) is not None:
-        dataset.file_meta.MediaStorageSOPInstanceUID = dataset.SOPInstanceUID
-
+    # PS3.15 E.1.1: the File Meta Information and preamble must describe the
+    # de-identifying application, not the system that wrote the original file.
+    replace_file_meta(dataset)
     dataset.preamble = b'\x00' * 128
 
 
@@ -184,6 +193,7 @@ def run_scrub(
     events: Sequence[ImageEvent],
     *,
     uid_key: str,
+    protocol: int | None = None,
     recipe: DeidRecipe | None = None,
     recipes: list[str] | None = None,
     pixel_data_reviewed: bool = False,
@@ -192,8 +202,12 @@ def run_scrub(
     uid_map_file: str | Path | None = None,
     save_recipe: str | Path | None = None,
 ) -> Counters:
-    '''Apply Interim de-identification under ``source`` and write to ``target``.'''
+    '''Apply Interim de-identification under ``source`` and write to ``target``.
+
+    When ``protocol`` is 354 (LTP2), PET images are skipped and never written to ``target``.
+    '''
     totals = Counters()
+    skip_pet = excludes_pet(protocol)
     source_root = Path(source).resolve()
     target_root = Path(target)
     if not source_root.is_dir():
@@ -236,6 +250,11 @@ def run_scrub(
             except Exception as ex:
                 _logger.warning('Could not read %s: %s', path, ex)
                 totals.failed += 1
+                continue
+            # Excluded before the date shift so a PET StudyDate cannot influence the event.
+            if skip_pet and header['is_pet']:
+                _logger.info('Protocol %d (LTP2): skipping PET image %s', protocol, path)
+                totals.skipped += 1
                 continue
             headers[os.path.abspath(path)] = header
             if header['patient_id'] and header['patient_id'] != event_id:

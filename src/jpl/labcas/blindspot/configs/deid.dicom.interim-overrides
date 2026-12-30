@@ -16,12 +16,17 @@ REMOVE Allergies
 REMOVE SpecialNeeds
 REMOVE PatientState
 
+# --- PS3.15 Table E.1-1 (X/Z/D): remove rather than substitute a dummy value ---
+REMOVE InstitutionName
+REMOVE StationName
+
 # --- inherited section 1.1 (re-applied in case SOURCE was not redacted) ---
 REMOVE AdditionalPatientHistory
 REMOVE AdmittingDiagnosesDescription
 REMOVE OriginalAttributesSequence
 REMOVE NameOfPhysiciansReadingStudy
 REMOVE OperatorsName
+REMOVE IssuerOfPatientID
 REMOVE OtherPatientIDs
 REMOVE OtherPatientNames
 REMOVE PatientAddress
@@ -30,6 +35,7 @@ REMOVE PatientComments
 REMOVE PatientMotherBirthName
 REMOVE PatientTelephoneNumbers
 REMOVE PerformingPhysicianName
+REMOVE ScheduledPerformingPhysicianName
 REMOVE PhysiciansOfRecord
 REMOVE RequestingPhysician
 REMOVE RequestingService

@@ -23,6 +23,7 @@ REMOVE AdmittingDiagnosesDescription
 REMOVE OriginalAttributesSequence
 REMOVE NameOfPhysiciansReadingStudy
 REMOVE OperatorsName
+REMOVE IssuerOfPatientID
 REMOVE OtherPatientIDs
 REMOVE OtherPatientNames
 REMOVE PatientAddress
@@ -31,6 +32,7 @@ REMOVE PatientComments
 REMOVE PatientMotherBirthName
 REMOVE PatientTelephoneNumbers
 REMOVE PerformingPhysicianName
+REMOVE ScheduledPerformingPhysicianName
 REMOVE PhysiciansOfRecord
 REMOVE RequestingPhysician
 REMOVE RequestingService

@@ -12,10 +12,26 @@ import pydicom
 import pytest
 from pydicom.dataset import Dataset, FileDataset
 from pydicom.sequence import Sequence
-from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid
+from pydicom.uid import (
+    CTImageStorage,
+    ExplicitVRLittleEndian,
+    PositronEmissionTomographyImageStorage,
+    generate_uid,
+)
 
 from jpl.labcas.blindspot.cli.scrubbing import main as scrub_main
+from jpl.labcas.blindspot.const import (
+    IMPLEMENTATION_CLASS_UID,
+    LTP2_PROTOCOL,
+    PT_SOP_CLASS_UID,
+    SOURCE_AE_TITLE,
+)
 from jpl.labcas.blindspot.dmcc_api import ImageEvent, load_image_events
+from jpl.labcas.blindspot.dicom.common import (
+    IMPLEMENTATION_VERSION_NAME,
+    excludes_pet,
+    is_pet_image,
+)
 from jpl.labcas.blindspot.dicom.interim_functions import (
     compute_date_shift_days,
     compute_event_date_shift,
@@ -26,7 +42,7 @@ from jpl.labcas.blindspot.dicom.scrub import run_scrub
 from jpl.labcas.blindspot.dicom.uids import UidMapper, generate_edrn_uid
 
 _EVENTS_JSON = Path(__file__).parent / 'api-test-data.json'
-_COLLECTION = Path(__file__).parent / 'dicom' / 'collection' / 'site'
+_COLLECTION = Path(__file__).parent / 'dicom' / 'spot-check' / 'site-name'
 _UID_KEY = 'test-blindspot-uid-key'
 
 
@@ -51,20 +67,25 @@ def _write_synthetic(
     with_overlay: bool = False,
     with_private: bool = False,
     referenced_sop: str | None = None,
+    modality: str | None = 'CT',
+    sop_class_uid: str = CTImageStorage,
 ) -> tuple[str, str, str]:
-    '''Write a minimal CT-like DICOM and return (study_uid, series_uid, sop_uid).'''
+    '''Write a minimal CT-like DICOM and return (study_uid, series_uid, sop_uid).
+
+    Pass ``modality=None`` to omit Modality (0008,0060) entirely.
+    '''
     sop = generate_uid()
     study = generate_uid()
     series = generate_uid()
     file_meta = Dataset()
-    file_meta.MediaStorageSOPClassUID = CTImageStorage
+    file_meta.MediaStorageSOPClassUID = sop_class_uid
     file_meta.MediaStorageSOPInstanceUID = sop
     file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
 
     ds = FileDataset(str(path), {}, file_meta=file_meta, preamble=b'\x00' * 128)
     ds.is_little_endian = True
     ds.is_implicit_VR = False
-    ds.SOPClassUID = CTImageStorage
+    ds.SOPClassUID = sop_class_uid
     ds.SOPInstanceUID = sop
     ds.StudyInstanceUID = study
     ds.SeriesInstanceUID = series
@@ -80,7 +101,8 @@ def _write_synthetic(
     ds.SeriesTime = study_time
     ds.AcquisitionTime = study_time
     ds.ContentTime = study_time
-    ds.Modality = 'CT'
+    if modality is not None:
+        ds.Modality = modality
     ds.StudyDescription = study_description
     ds.SeriesDescription = series_description
     ds.Allergies = allergies
@@ -283,6 +305,110 @@ def test_run_scrub_section_2_on_synthetic(tmp_path):
     assert '2.25.' in uid_map.read_text(encoding='utf-8')
 
 
+def test_run_scrub_replaces_file_meta(tmp_path):
+    '''PS3.15 E.1.1: File Meta Information describes Blindspot, not the originating system.'''
+    source = tmp_path / 'source'
+    target = tmp_path / 'target'
+    path = source / '1234567' / 'a.dcm'
+    _write_synthetic(path, patient_id='1234567')
+    ds = pydicom.dcmread(path)
+    ds.file_meta.ImplementationClassUID = '1.2.826.0.1.3680043.2.360.0'
+    ds.file_meta.ImplementationVersionName = 'IIS_361_20131114'
+    ds.file_meta.SourceApplicationEntityTitle = 'PACSQC'
+    ds.file_meta.SendingApplicationEntityTitle = 'SITE_SENDER'
+    ds.file_meta.ReceivingApplicationEntityTitle = 'SITE_RECEIVER'
+    ds.file_meta.PrivateInformationCreatorUID = '1.2.826.0.1.3680043.1.2.100.8.40.1101.0'
+    ds.file_meta.PrivateInformation = b'DicomObjects.NET'
+    ds.preamble = b'SITE PACS'.ljust(128, b'\x00')
+    ds.save_as(path)
+
+    totals = run_scrub(source, target, _events(), uid_key=_UID_KEY)
+    assert totals.scrubbed == 1
+
+    out = next(target.rglob('*.dcm'))
+    written = pydicom.dcmread(out)
+    meta = written.file_meta
+    assert {elem.keyword for elem in meta} == {
+        'FileMetaInformationGroupLength',
+        'FileMetaInformationVersion',
+        'MediaStorageSOPClassUID',
+        'MediaStorageSOPInstanceUID',
+        'TransferSyntaxUID',
+        'ImplementationClassUID',
+        'ImplementationVersionName',
+        'SourceApplicationEntityTitle',
+    }
+    assert meta.FileMetaInformationVersion == b'\x00\x01'
+    assert meta.MediaStorageSOPClassUID == CTImageStorage
+    assert meta.MediaStorageSOPInstanceUID == written.SOPInstanceUID
+    assert meta.TransferSyntaxUID == ExplicitVRLittleEndian
+    assert meta.ImplementationClassUID == IMPLEMENTATION_CLASS_UID
+    assert meta.ImplementationVersionName == IMPLEMENTATION_VERSION_NAME
+    assert meta.SourceApplicationEntityTitle == SOURCE_AE_TITLE
+    assert written.preamble == b'\x00' * 128
+
+    # Values must be legal for their VRs (UI, SH, AE).
+    assert IMPLEMENTATION_CLASS_UID.startswith('2.25.')
+    assert pydicom.uid.UID(IMPLEMENTATION_CLASS_UID).is_valid
+    assert IMPLEMENTATION_VERSION_NAME.startswith('BLINDSPOT_')
+    assert len(IMPLEMENTATION_VERSION_NAME) <= 16
+    assert len(SOURCE_AE_TITLE) <= 16
+
+    # Group length (0002,0000) must match what was written: the data set starts right after.
+    raw = out.read_bytes()
+    assert raw[128:132] == b'DICM'
+    assert raw[132:140] == b'\x02\x00\x00\x00UL\x04\x00'
+    end_of_meta = 144 + int.from_bytes(raw[140:144], 'little')
+    assert end_of_meta == 144 + meta.FileMetaInformationGroupLength
+    assert raw[end_of_meta : end_of_meta + 2] == b'\x08\x00'
+    for leaked in (b'PACSQC', b'IIS_361', b'SITE_SENDER', b'SITE_RECEIVER', b'DicomObjects'):
+        assert leaked not in raw
+
+
+def test_run_scrub_removes_institution_and_station_name(tmp_path):
+    '''Institution Name and Station Name are removed, not replaced with a dummy value.'''
+    source = tmp_path / 'source'
+    target = tmp_path / 'target'
+    path = source / '1234567' / 'a.dcm'
+    _write_synthetic(path, patient_id='1234567')
+    ds = pydicom.dcmread(path)
+    ds.InstitutionName = 'General Hospital'
+    ds.StationName = 'GH_CT_01'
+    ds.Manufacturer = 'ACME'
+    nested = Dataset()
+    nested.InstitutionName = 'General Hospital'
+    nested.StationName = 'GH_CT_01'
+    nested.Manufacturer = 'ACME'
+    ds.ContributingEquipmentSequence = Sequence([nested])
+    ds.save_as(path)
+
+    totals = run_scrub(source, target, _events(), uid_key=_UID_KEY)
+    assert totals.scrubbed == 1
+
+    out = next(target.rglob('*.dcm'))
+    written = pydicom.dcmread(out)
+    assert 'InstitutionName' not in written
+    assert 'StationName' not in written
+    assert written.Manufacturer == 'ACME'
+    for elem in written.iterall():
+        assert elem.keyword not in ('InstitutionName', 'StationName')
+    raw = out.read_bytes()
+    assert b'ANONYMIZED' not in raw
+    assert b'General Hospital' not in raw
+    assert b'GH_CT_01' not in raw
+
+
+def test_run_scrub_leaves_absent_institution_and_station_name_absent(tmp_path):
+    source = tmp_path / 'source'
+    target = tmp_path / 'target'
+    _write_synthetic(source / '1234567' / 'a.dcm', patient_id='1234567')
+
+    assert run_scrub(source, target, _events(), uid_key=_UID_KEY).scrubbed == 1
+    written = pydicom.dcmread(next(target.rglob('*.dcm')))
+    assert 'InstitutionName' not in written
+    assert 'StationName' not in written
+
+
 def test_run_scrub_uid_key_changes_uids(tmp_path):
     source = tmp_path / 'source'
     target1 = tmp_path / 't1'
@@ -360,6 +486,161 @@ def test_run_scrub_forbidden_path_fails(tmp_path):
     assert totals.scrubbed == 0
 
 
+def _write_ct_and_pet(source: Path) -> None:
+    '''Write one CT plus two PET files (by Modality, and by SOPClassUID only) for event 1234567.
+
+    The PET files carry an earlier StudyDate than the CT so a leaked PET date would
+    change the event date shift.
+    '''
+    _write_synthetic(source / '1234567' / 'ct' / 'ct.dcm', patient_id='1234567')
+    _write_synthetic(
+        source / '1234567' / 'pet' / 'by-modality.dcm',
+        patient_id='1234567',
+        study_date='20200110',
+        modality='PT',
+        sop_class_uid=PositronEmissionTomographyImageStorage,
+    )
+    _write_synthetic(
+        source / '1234567' / 'pet' / 'by-sop-class.dcm',
+        patient_id='1234567',
+        study_date='20200110',
+        modality=None,
+        sop_class_uid=PositronEmissionTomographyImageStorage,
+    )
+
+
+def _is_pet_file(path: Path) -> bool:
+    return is_pet_image(pydicom.dcmread(path, stop_before_pixels=True))
+
+
+def test_is_pet_image():
+    assert PT_SOP_CLASS_UID == PositronEmissionTomographyImageStorage
+
+    ds = Dataset()
+    assert not is_pet_image(ds)
+    ds.Modality = 'CT'
+    ds.SOPClassUID = CTImageStorage
+    assert not is_pet_image(ds)
+
+    # Modality alone, whatever the SOP class says
+    ds.Modality = 'PT'
+    assert is_pet_image(ds)
+    ds.Modality = ' pt '
+    assert is_pet_image(ds)
+
+    # SOPClassUID fallback when Modality is missing, blank, or wrong
+    for modality in (None, '', 'CT'):
+        ds = Dataset()
+        if modality is not None:
+            ds.Modality = modality
+        ds.SOPClassUID = PT_SOP_CLASS_UID
+        assert is_pet_image(ds)
+
+    # File meta SOP class when the dataset has neither attribute
+    ds = Dataset()
+    ds.file_meta = Dataset()
+    ds.file_meta.MediaStorageSOPClassUID = PT_SOP_CLASS_UID
+    assert is_pet_image(ds)
+
+
+def test_excludes_pet_only_for_ltp2():
+    assert excludes_pet(LTP2_PROTOCOL)
+    assert excludes_pet(354)
+    assert not excludes_pet(430)
+    assert not excludes_pet(None)
+
+
+def test_run_scrub_protocol_354_skips_pet(tmp_path):
+    source = tmp_path / 'source'
+    target = tmp_path / 'target'
+    _write_ct_and_pet(source)
+
+    totals = run_scrub(source, target, _events(), uid_key=_UID_KEY, protocol=LTP2_PROTOCOL)
+    assert totals.scrubbed == 1
+    assert totals.skipped == 2
+    assert totals.failed == 0
+    assert totals.events_failed == 0
+
+    outs = list(target.rglob('*.dcm'))
+    assert len(outs) == 1
+    assert not any(_is_pet_file(p) for p in outs)
+    written = pydicom.dcmread(outs[0])
+    assert written.Modality == 'CT'
+    # Shift comes from the CT StudyDate (20200115), not the skipped PET one (20200110).
+    expected_study = date(1960, 1, 1) + timedelta(days=-48)
+    assert written.StudyDate == expected_study.strftime('%Y%m%d')
+
+
+def test_run_scrub_protocol_354_all_pet_event_writes_nothing(tmp_path):
+    source = tmp_path / 'source'
+    target = tmp_path / 'target'
+    _write_synthetic(
+        source / '1234567' / 'pet.dcm',
+        patient_id='1234567',
+        modality='PT',
+        sop_class_uid=PositronEmissionTomographyImageStorage,
+    )
+
+    totals = run_scrub(source, target, _events(), uid_key=_UID_KEY, protocol=LTP2_PROTOCOL)
+    assert totals.scrubbed == 0
+    assert totals.skipped == 1
+    assert totals.failed == 0
+    assert totals.events_failed == 0
+    assert not any(target.rglob('*.dcm'))
+
+
+def test_run_scrub_protocol_354_dry_run_skips_pet(tmp_path):
+    source = tmp_path / 'source'
+    target = tmp_path / 'target'
+    _write_ct_and_pet(source)
+
+    totals = run_scrub(
+        source, target, _events(), uid_key=_UID_KEY, protocol=LTP2_PROTOCOL, dry_run=True
+    )
+    assert totals.scrubbed == 1
+    assert totals.skipped == 2
+    assert not any(target.rglob('*.dcm'))
+
+
+@pytest.mark.parametrize('protocol', [None, 430])
+def test_run_scrub_other_protocols_keep_pet(tmp_path, protocol):
+    source = tmp_path / 'source'
+    target = tmp_path / 'target'
+    _write_ct_and_pet(source)
+
+    totals = run_scrub(source, target, _events(), uid_key=_UID_KEY, protocol=protocol)
+    assert totals.scrubbed == 3
+    assert totals.skipped == 0
+    outs = list(target.rglob('*.dcm'))
+    assert len(outs) == 3
+    assert sum(_is_pet_file(p) for p in outs) == 2
+
+
+@pytest.mark.parametrize(
+    ('protocol_args', 'expected_files', 'expected_pet'),
+    [
+        (['--protocol', '354'], 1, 0),
+        (['--protocol', '430'], 3, 2),
+        ([], 3, 2),
+    ],
+)
+def test_cli_scrub_protocol_pet_handling(
+    tmp_path, monkeypatch, protocol_args, expected_files, expected_pet
+):
+    monkeypatch.setenv('BLINDSPOT_UID_KEY', _UID_KEY)
+    source = tmp_path / 'source'
+    target = tmp_path / 'target'
+    _write_ct_and_pet(source)
+    with pytest.raises(SystemExit) as exited:
+        scrub_main(
+            [*protocol_args, '--events-json', str(_EVENTS_JSON), str(source), str(target)]
+        )
+    assert exited.value.code == 0
+    outs = list(target.rglob('*.dcm'))
+    assert len(outs) == expected_files
+    assert sum(_is_pet_file(p) for p in outs) == expected_pet
+
+
 def test_cli_requires_uid_key(tmp_path, monkeypatch):
     monkeypatch.delenv('BLINDSPOT_UID_KEY', raising=False)
     source = tmp_path / 'source'
@@ -416,7 +697,7 @@ def test_collection_fixture_smoke(tmp_path):
     for event_id in ('1234567', '2345678'):
         src_dir = _COLLECTION / event_id
         if not src_dir.is_dir():
-            pytest.skip('collection fixture missing')
+            pytest.skip('spot-check fixture missing')
         for src in src_dir.rglob('*.dcm'):
             rel = src.relative_to(_COLLECTION)
             dest = source / rel

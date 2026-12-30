@@ -6,7 +6,7 @@ Reads an Interim collection (output of ``scrub``) organized as
 ``SOURCE/E-<ImageEventExternalID>/…``, applies section 3 blinding rules
 (including section 3.5.1 LTP2 handling when ``protocol == 354``), and writes a
 flattened collection under ``TARGET/E-<ImageEventExternalID>/<hash>.dcm``.
-``SOURCE`` is never modified.
+PET images are skipped when ``protocol == 354``. ``SOURCE`` is never modified.
 '''
 
 from __future__ import annotations
@@ -25,7 +25,12 @@ from pydicom.multival import MultiValue
 
 from jpl.labcas.blindspot import VERSION
 from jpl.labcas.blindspot.const import BLINDED_DATE, LTP2_PROTOCOL
-from jpl.labcas.blindspot.dicom.common import Counters, event_id_for_file
+from jpl.labcas.blindspot.dicom.common import (
+    Counters,
+    event_id_for_file,
+    excludes_pet,
+    is_pet_image,
+)
 from jpl.labcas.blindspot.dicom.interim_functions import DescriptorReview
 from jpl.labcas.blindspot.dicom.uids import UidMapper
 from jpl.labcas.blindspot.dmcc_api import ImageEvent, events_by_external_id
@@ -398,8 +403,12 @@ def run_blind(
     review_file: str | Path | None = None,
     uid_map_file: str | Path | None = None,
 ) -> Counters:
-    '''Apply Blinded Analysis rules under ``source`` (Interim) and write flat output to ``target``.'''
+    '''Apply Blinded Analysis rules under ``source`` (Interim) and write flat output to ``target``.
+
+    When ``protocol`` is 354 (LTP2), PET images are skipped and never written to ``target``.
+    '''
     totals = Counters()
+    skip_pet = excludes_pet(protocol)
     source_root = Path(source).resolve()
     target_root = Path(target)
     if not source_root.is_dir():
@@ -454,6 +463,11 @@ def run_blind(
             except Exception as ex:
                 _logger.warning('Could not read %s: %s', path, ex)
                 totals.failed += 1
+                continue
+
+            if skip_pet and is_pet_image(ds):
+                _logger.info('Protocol %d (LTP2): skipping PET image %s', protocol, path)
+                totals.skipped += 1
                 continue
 
             study_id = str(getattr(ds, 'StudyID', '') or '').strip()

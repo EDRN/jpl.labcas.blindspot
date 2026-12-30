@@ -34,7 +34,10 @@ def _build_parser() -> argparse.ArgumentParser:
         '--protocol',
         type=int,
         required=True,
-        help='DMCC protocol ID (required; protocol 354 applies section 3.5.1 LTP2 rules)',
+        help=(
+            'DMCC protocol ID (required; protocol 354 applies section 3.5.1 LTP2 rules '
+            'and skips PET images)'
+        ),
     )
     parser.add_argument(
         '--client-id',

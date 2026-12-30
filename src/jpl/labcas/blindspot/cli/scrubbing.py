@@ -36,7 +36,7 @@ def _build_parser() -> argparse.ArgumentParser:
         '--protocol',
         type=int,
         default=DEFAULT_PROTOCOL,
-        help=f'DMCC protocol ID (default: {DEFAULT_PROTOCOL})',
+        help=f'DMCC protocol ID (default: {DEFAULT_PROTOCOL}; protocol 354 skips PET images)',
     )
     parser.add_argument(
         '--client-id',
@@ -170,6 +170,7 @@ def main(argv: list[str] | None = None) -> None:
         args.target,
         events,
         uid_key=uid_key,
+        protocol=args.protocol,
         recipes=recipes,
         pixel_data_reviewed=args.pixel_data_reviewed,
         dry_run=args.dry_run,
